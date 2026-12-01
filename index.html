@@ -357,9 +357,9 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none}
 const CONFIG = {
   url: '',                              // https://script.google.com/macros/s/…/exec
   persona: 'ROSSANA D. RAVINES COBIAN', // nombre tal como está en la hoja HORARIO
-  turnos: ['GC','APS'],                 // turnos en los que se hacen las visitas
+  turnos: ['GC','G CAMP','APS'],         // turnos en los que se hacen las visitas
   maxPorDia: 7,                         // máximo de visitas por día (deja cupo para emergencias)
-  maxPorTurno: { APS: 4 },              // máximo distinto según el turno del día
+  maxPorTurno: { GC: 4, GCAMP: 4, APS: 4 }, // máximo distinto según el turno del día
   semanasInicio: 14,
   /* Mapa: ciudad para buscar direcciones y zona donde se busca */
   mapa: {
@@ -491,7 +491,7 @@ function parseHorario(rows){
   }
   return {months,people:Object.values(people)};
 }
-const baseCode=c=>c==='VAC'?'VAC':c.split('/')[0].replace(/[0-9*]/g,'').trim();
+const baseCode=c=>{if(c==='VAC')return 'VAC';const b=c.split('/')[0].replace(/[0-9*]/g,'').trim();return /^G\s*CAMP$/i.test(b)||/^GCAMP$/i.test(b)?'GCAMP':b};
 function inHorario(h,day){const [y,m]=ymd(day);return h&&h.months.some(o=>o.y===y&&o.m===m)}
 function makeAvail(h,person,codes){
   const p=h&&h.people.find(x=>x.name===person);
@@ -648,8 +648,8 @@ function save(){try{localStorage.setItem(LS,JSON.stringify({data:S.data,settings
 // (los valores guardados de versiones anteriores ya no se usan: capSet → capSet2)
 const capDia=()=>Math.max(1,+(S.settings.capSet2?S.settings.cap:CONFIG.maxPorDia)||7);
 const capAps=()=>Math.max(1,+(S.settings.capApsSet?S.settings.capAps:(CONFIG.maxPorTurno||{}).APS)||4);
-// máximo del día según su turno en HORARIO (APS → 4, resto → 7)
-const capFor=avail=>d=>{const b=baseCode(avail(d).code||'');if(b==='APS')return capAps();const t=(CONFIG.maxPorTurno||{})[b];return t&&b!=='APS'?Math.max(1,+t):capDia()};
+// Máximo según el turno de HORARIO: G CAMP/GC y APS permiten 4 visitas.
+const capFor=avail=>d=>{const b=baseCode(avail(d).code||'');if(b==='APS')return capAps();if(b==='GC'||b==='GCAMP')return 4;const t=(CONFIG.maxPorTurno||{})[b];return t?Math.max(1,+t):capDia()};
 const rules=()=>{const rs=S.settings.rules||DEFAULT_RULES.map(r=>({...r}));
   // reglas guardadas de versiones anteriores: completar las nuevas y actualizar la 2ª visita de adolescentes
   for(const d of DEFAULT_RULES){const i=rs.findIndex(x=>x.id===d.id);if(i<0)rs.push({...d});else if(d.id==='avd2'&&rs[i].base!==d.base)rs[i]={...d}}
@@ -869,7 +869,7 @@ function compute(){
   const p=D.horario.people.find(x=>x.name===person);
   const present=p?[...new Set(Object.values(p.codes).filter(Boolean).map(baseCode))].sort():[];
   let codes=S.settings.codes||(CONFIG.turnos&&CONFIG.turnos.length&&!D.demo?CONFIG.turnos.slice():null);
-  if(!codes||D.demo){const pref=present.filter(c=>['GC','APS','C'].includes(c));codes=pref.length?pref:present.filter(c=>!['L','VAC','CS','ON','LE'].includes(c))}
+  if(!codes||D.demo){const pref=present.filter(c=>['GC','GCAMP','APS','C'].includes(c));codes=pref.length?pref:present.filter(c=>!['L','VAC','CS','ON','LE'].includes(c))}
   const avail=makeAvail(D.horario,person,codes);
   const {items,alerts,excluded}=buildItems(recs,rules(),T,S.done);
   // Adolescentes
