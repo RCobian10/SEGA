@@ -586,10 +586,7 @@ function schedule(items,avail,cap,T,preload){
       for(const it of candidates){
         const mate=pairMate(it),group=mate?[it,mate]:[it];
         if(group.some(x=>x.fixed!=null||x.start>d||x.deadline<d))continue;
-        const oldDates=[...new Set(group.map(x=>x.date))];
         group.forEach(x=>{x.date=d;x.status='ok'});
-        // Si se mueve una pareja que estaba junta, libera un solo cupo en el día anterior.
-        for(const old of oldDates){if(old!==d)load[old]=Math.max(0,(load[old]||0)-group.filter(x=>x.date===old).length)}
         moved=true;break;
       }
       if(!moved)break;
