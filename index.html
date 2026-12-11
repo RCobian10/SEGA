@@ -359,7 +359,7 @@ const CONFIG = {
   persona: 'ROSSANA D. RAVINES COBIAN', // nombre tal como está en la hoja HORARIO
   turnos: ['GC','APS'],                 // turnos en los que se hacen las visitas
   maxPorDia: 7,                         // máximo de visitas por día (deja cupo para emergencias)
-  maxPorTurno: { GC: 7, APS: 4 },      // GC: siempre 7 visitas; APS: 4
+  maxPorTurno: { GC: 7, 'G CAMP': 4, APS: 4 }, // GC: 7; G CAMP y APS: 4
   semanasInicio: 14,
   /* Mapa: ciudad para buscar direcciones y zona donde se busca */
   mapa: {
@@ -666,8 +666,8 @@ function save(){try{localStorage.setItem(LS,JSON.stringify({data:S.data,settings
 // (los valores guardados de versiones anteriores ya no se usan: capSet → capSet2)
 const capDia=()=>Math.max(1,+(S.settings.capSet2?S.settings.cap:CONFIG.maxPorDia)||7);
 const capAps=()=>Math.max(1,+(S.settings.capApsSet?S.settings.capAps:(CONFIG.maxPorTurno||{}).APS)||4);
-// Capacidad por turno: GC siempre 7 visitas; APS conserva su máximo configurable; otros turnos usan el máximo general.
-const capFor=avail=>d=>{const b=baseCode(avail(d).code||'');if(b==='GC')return 7;if(b==='APS')return capAps();const t=(CONFIG.maxPorTurno||{})[b];return t?Math.max(1,+t):capDia()};
+// Capacidad por turno: GC siempre 7; G CAMP y APS 4; otros turnos usan el máximo general.
+const capFor=avail=>d=>{const b=baseCode(avail(d).code||'');if(b==='GC')return 7;if(b==='G CAMP')return 4;if(b==='APS')return capAps();const t=(CONFIG.maxPorTurno||{})[b];return t?Math.max(1,+t):capDia()};
 const rules=()=>{const rs=S.settings.rules||DEFAULT_RULES.map(r=>({...r}));
   // reglas guardadas de versiones anteriores: completar las nuevas y actualizar la 2ª visita de adolescentes
   for(const d of DEFAULT_RULES){const i=rs.findIndex(x=>x.id===d.id);if(i<0)rs.push({...d});else if(d.id==='avd2'&&rs[i].base!==d.base)rs[i]={...d}}
