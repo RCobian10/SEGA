@@ -551,7 +551,7 @@ function schedule(items,avail,cap,T,preload){
   const load=Object.assign({},preload||{});
   const capOf=d=>typeof cap==='function'?cap(d):cap;
   const free=d=>avail(d).ok&&(load[d]||0)<capOf(d);
-  // primero las que todavía pueden hacerse a tiempo (por plazo), después las ya vencidas
+  // Primero se asignan las visitas fijas y las visitas con plazo más próximo.
   const fixed=items.filter(i=>i.fixed!=null), rest=items.filter(i=>i.fixed==null).sort((a,b)=>((a.deadline<T)-(b.deadline<T))||a.deadline-b.deadline||a.target-b.target);
   for(const it of fixed){it.date=it.fixed;load[it.date]=(load[it.date]||0)+1;it.status='fixed'}
   for(const it of rest){
@@ -564,6 +564,36 @@ function schedule(items,avail,cap,T,preload){
     it.date=chosen;
     if(chosen!=null)load[chosen]=(load[chosen]||0)+1;
     it.status=it.deadline<T?'overdue':chosen==null?'nohor':chosen>it.deadline?'late':'ok';
+  }
+
+  // Cuenta VD1 + PLAN2 coincidentes como una sola salida domiciliaria.
+  const pairMate=(it)=>items.find(x=>x!==it&&x.r.id===it.r.id&&x.date===it.date&&
+    ((it.rule.id==='vd1'&&x.rule.id==='plan2')||(it.rule.id==='plan2'&&x.rule.id==='vd1')));
+  const slotsOn=d=>{
+    const day=items.filter(i=>i.date===d),seen=new Set();let n=0;
+    for(const it of day){if(seen.has(it))continue;const mate=pairMate(it);if(mate)seen.add(mate);seen.add(it);n++}
+    return n+(d===T?(preload&&preload[d]||0):0);
+  };
+
+  // Completa hasta 7 en cada turno GC adelantando solo visitas dentro de su ventana clínica.
+  const last=Math.min(T+180,Math.max(T,...items.map(i=>i.date==null?T:i.date)));
+  for(let d=T;d<=last;d++){
+    if(baseCode(avail(d).code||'')!=='GC'||!avail(d).ok)continue;
+    while(slotsOn(d)<capOf(d)){
+      const candidates=items.filter(i=>i.date!=null&&i.date>d&&i.fixed==null&&i.start<=d&&d<=i.deadline)
+        .sort((a,b)=>a.date-b.date||a.deadline-b.deadline||a.target-b.target);
+      let moved=false;
+      for(const it of candidates){
+        const mate=pairMate(it),group=mate?[it,mate]:[it];
+        if(group.some(x=>x.fixed!=null||x.start>d||x.deadline<d))continue;
+        const oldDates=[...new Set(group.map(x=>x.date))];
+        group.forEach(x=>{x.date=d;x.status='ok'});
+        // Si se mueve una pareja que estaba junta, libera un solo cupo en el día anterior.
+        for(const old of oldDates){if(old!==d)load[old]=Math.max(0,(load[old]||0)-group.filter(x=>x.date===old).length)}
+        moved=true;break;
+      }
+      if(!moved)break;
+    }
   }
   return items;
 }
