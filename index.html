@@ -567,6 +567,24 @@ function schedule(items,avail,cap,T,preload){
   }
   return items;
 }
+/* La 1.ª visita y el 2.º plan de parto en la misma fecha son una sola salida domiciliaria. */
+function combineCoincidentVisits(items){
+  const used=new Set(),out=[];
+  for(const it of items){
+    if(used.has(it))continue;
+    const isFirst=it.rule.id==='vd1',isPlan2=it.rule.id==='plan2';
+    const mate=items.find(x=>x!==it&&!used.has(x)&&x.r.id===it.r.id&&x.date===it.date&&
+      ((isFirst&&x.rule.id==='plan2')||(isPlan2&&x.rule.id==='vd1')));
+    if(mate){
+      used.add(it);used.add(mate);
+      const first=isFirst?it:mate,plan=isPlan2?it:mate;
+      out.push({...first,key:first.key+'+'+plan.key,rule:{...first.rule,label:'1.ª visita + 2.º plan de parto',fields:['vd','plan2']},
+        pairedItems:[first,plan],target:Math.min(first.target,plan.target),deadline:Math.max(first.deadline,plan.deadline),
+        start:Math.min(first.start,plan.start),status:first.status==='fixed'||plan.status==='fixed'?'fixed':first.status});
+    }else{used.add(it);out.push(it)}
+  }
+  return out;
+}
 /* Celdas a escribir en la hoja para una visita hecha: solo en filas donde la celda está vacía */
 const FKEY={vd:'VD',vd2:'VD2',plan2:'PLAN2',plan3:'PLAN3',parto:'PARTO',p1:'P1',p2:'P2',cel:'CEL',dir:'DIR'};
 const isoDay=d=>{const [y,m,dd]=ymd(d);return `${y}-${String(m+1).padStart(2,'0')}-${String(dd).padStart(2,'0')}`};
@@ -765,9 +783,9 @@ function saveVisit(rec,item,day,changes){
   if(!live){if(item&&day!=null)S.done[item.key]=day;save();render();toast('Datos de ejemplo: conecta tu hoja para guardar de verdad');return}
   const cells=[];
   if(item&&day!=null){
-    const c=cellsFor(rec,item.rule.field,day);
-    if(!c.length){toast('No encontré la columna de esta visita en la hoja');return}
-    cells.push(...c);
+    const fields=item.rule.fields||[item.rule.field];
+    for(const field of fields)cells.push(...cellsFor(rec,field,day));
+    if(!cells.length){toast('No encontré las columnas de las actividades de esta visita en la hoja');return}
   }
   cells.push(...dataCells(rec,changes));
   if(!cells.length){toast('No hay cambios para guardar');return}
@@ -776,7 +794,7 @@ function saveVisit(rec,item,day,changes){
   S.pending.push({key,label,day:item?day:null,cells});
   if(item)S.saving[item.key]='saving';
   // reflejarlo de inmediato en pantalla
-  if(item&&day!=null)patchLocal(rec,item.rule.field,day);
+  if(item&&day!=null)for(const field of (item.rule.fields||[item.rule.field]))patchLocal(rec,field,day);
   patchData(rec,changes);
   save();render();flushPending();
 }
@@ -836,13 +854,19 @@ function openSheet(rec,item,mode){
 const VISIT_RULES=()=>rules().filter(r=>r.stage==='g'||r.stage==='p'||r.stage==='a');
 function visitedOn(C,d){
   const out=[];
-  for(const r of C.recs)for(const ru of VISIT_RULES())if(r.f[ru.field]===d)out.push({r,rule:ru,field:ru.field,day:d,key:'del|'+r.id+'|'+ru.field+'|'+d});
+  for(const r of C.recs){
+    const first=r.f.vd===d,plan2=r.f.plan2===d;
+    if(first&&plan2)out.push({r,rule:{label:'1.ª visita + 2.º plan de parto',fields:['vd','plan2']},field:'vd',day:d,key:'del|'+r.id+'|vd+plan2|'+d});
+    else{
+      for(const ru of VISIT_RULES())if(r.f[ru.field]===d)out.push({r,rule:ru,field:ru.field,day:d,key:'del|'+r.id+'|'+ru.field+'|'+d});
+    }
+  }
   return out.sort((a,b)=>a.r.nombre.localeCompare(b.r.nombre));
 }
 function deleteVisit(v){
   if(!(S.data&&S.data.source==='gsheet')){toast('Datos de ejemplo: no hay nada que borrar en la hoja');return}
   const cells=[];
-  for(const s of v.r.srcs||[]){const col=s.cols[v.field];if(col==null||col<0)continue;cells.push({sheet:s.sheet,col,row:s.row,k:FKEY[v.field],who:s.who,iso:isoDay(v.day),clear:true})}
+  for(const s of v.r.srcs||[])for(const field of (v.rule.fields||[v.field])){const col=s.cols[field];if(col==null||col<0)continue;cells.push({sheet:s.sheet,col,row:s.row,k:FKEY[field],who:s.who,iso:isoDay(v.day),clear:true})}
   if(!cells.length){toast('No encontré la columna de esta visita');return}
   S.pending.push({key:v.key,label:`${v.r.nombre} – ${v.rule.label}`,day:v.day,del:true,cells});
   unpatchLocal(v.r,v.field,v.day);
@@ -881,7 +905,8 @@ function compute(){
   // Las visitas ya hechas hoy ocupan cupo de hoy: así, al marcar una, no se jala otra del día siguiente
   const doneToday=countDone(recs,T);
   schedule(items,avail,capFor(avail),T,{[T]:doneToday});
-  return {D,recs,items,alerts,excluded,avail,present,codes,person};
+  const agendaItems=combineCoincidentVisits(items);
+  return {D,recs,items:agendaItems,alerts,excluded,avail,present,codes,person};
 }
 
 /* ---------- UI ---------- */
@@ -989,7 +1014,13 @@ function card(it){
   </div>`;
 }
 const isoOf=d=>{const [y,m,dd]=ymd(d);return `${y}-${String(m+1).padStart(2,'0')}-${String(dd).padStart(2,'0')}`};
-function countDone(recs,d){let n=0;const fs=rules().filter(r=>r.stage==='g'||r.stage==='p'||r.stage==='a').map(r=>r.field);for(const r of recs)for(const f of fs)if(r.f[f]===d)n++;return n}
+function countDone(recs,d){
+  let n=0;const fs=rules().filter(r=>r.stage==='g'||r.stage==='p'||r.stage==='a').map(r=>r.field);
+  for(const r of recs){const paired=r.f.vd===d&&r.f.plan2===d;
+    for(const f of fs)if(r.f[f]===d&&!(paired&&(f==='vd'||f==='plan2')))n++;
+    if(paired)n++;
+  }return n;
+}
 function dayBlock(d,list,C){
   list=sortByRoute(list);
   const a=C.avail(d);const [,m,dd]=ymd(d);
