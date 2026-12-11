@@ -580,7 +580,7 @@ function schedule(items,avail,cap,T,preload){
   for(let d=T;d<=last;d++){
     if(baseCode(avail(d).code||'')!=='GC'||!avail(d).ok)continue;
     while(slotsOn(d)<capOf(d)){
-      const candidates=items.filter(i=>i.date!=null&&i.date>d&&i.fixed==null&&i.start<=d&&d<=i.deadline)
+      const candidates=items.filter(i=>(i.date==null||i.date>d)&&i.fixed==null&&i.start<=d&&d<=i.deadline)
         .sort((a,b)=>a.date-b.date||a.deadline-b.deadline||a.target-b.target);
       let moved=false;
       for(const it of candidates){
